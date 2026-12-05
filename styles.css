@@ -396,6 +396,14 @@ button:disabled { opacity: .5; cursor: default; }
 
 .tabbar button.active { color: var(--accent); font-weight: 600; }
 
+/* ---------- тар экран (телефон) ---------- */
+@media (max-width: 600px) {
+  /* тік экранда сахна шаршы болғаны дұрыс: фигура кішірейіп кетпейді */
+  .stage:not(.scan) { aspect-ratio: 1 / 1; }
+  .readout { font-size: .74rem; padding: 5px 9px; line-height: 1.35; }
+  .stagebtns button { padding: 7px 10px; font-size: .78rem; }
+}
+
 /* ---------- light theme ---------- */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {

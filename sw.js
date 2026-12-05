@@ -1,5 +1,5 @@
 // Офлайн жұмыс: қосымшаның барлық файлын алдын ала кэштеу
-const CACHE = "arometriya-v3";
+const CACHE = "arometriya-v4";
 
 const ASSETS = [
   "./",
@@ -36,22 +36,23 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Алдымен желіден аламыз (жаңартулар бірден жетеді), желі болмаса — кэштен.
+// Бұрын кэш бірінші тұрғандықтан, телефондарда ескі нұсқа ашыла беретін.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match("./index.html"));
-    }),
+    fetch(req)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req).then((hit) => hit || caches.match("./index.html")),
+      ),
   );
 });

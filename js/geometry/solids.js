@@ -196,6 +196,7 @@ export const pyramid = {
           );
           plane.rotation.x = -Math.PI / 2;
           plane.position.y = d;
+          plane.userData.noFit = true;
           g.add(plane);
 
           const cutFill = new THREE.Mesh(
@@ -405,6 +406,7 @@ export const sphere = {
           );
           plane.rotation.x = -Math.PI / 2;
           plane.position.y = planeY;
+          plane.userData.noFit = true;
           g.add(plane);
 
           const disc = new THREE.Mesh(
@@ -432,7 +434,7 @@ export const sphere = {
           setReadout(
             `R = ${fmt(R)}   d = ${fmt(Math.abs(d), 2)}\n` +
             `Қима радиусы r = √(R² − d²) = ${fmt(rr, 2)}\n` +
-            `Qима ауданы = ${fmt(Math.PI * rr * rr, 2)}` +
+            `Қима ауданы = ${fmt(Math.PI * rr * rr, 2)}` +
             (Math.abs(d) < 0.05 ? "\nҮлкен дөңгелек (d = 0)" : "")
           );
         });

@@ -53,6 +53,10 @@ export class Viewer {
 
     this.current = null;
     this._onFrame = [];
+    this.flat = false;
+    // Кадрдың жоғарғы/төменгі бөлігін жабатын панельдер (пиксельмен)
+    this.insets = { top: 0, bottom: 0 };
+    this._fly = null;
 
     this._resize = this._resize.bind(this);
     window.addEventListener("resize", this._resize);
@@ -68,12 +72,121 @@ export class Viewer {
     if (!el) return;
     const w = el.clientWidth || 1;
     const h = el.clientHeight || 1;
+    const changed = Math.abs(w - (this._w || 0)) > 2 || Math.abs(h - (this._h || 0)) > 2;
+    this._w = w;
+    this._h = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // экран бұрылса не өлшемі өзгерсе, фигура кадрдан шығып кетпесін
+    if (changed && this.current) this.fitView({ keepDirection: true, animate: false });
+  }
+
+  /** Кадрды жабатын панельдердің биіктігі (пиксельмен) */
+  setInsets(top = 0, bottom = 0) {
+    this.insets = { top, bottom };
+  }
+
+  /** Мазмұнның шекаралық қорабы: тор, жазу және көмекші жазықтықтар есепке алынбайды */
+  _contentBox() {
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    this.content.updateMatrixWorld(true);
+    this.content.traverse((o) => {
+      if (!o.geometry || o.isSprite || o.type === "GridHelper" || o.userData.noFit) return;
+      if (!o.visible) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (!tmp.isEmpty()) box.union(tmp);
+    });
+    return box;
+  }
+
+  /**
+   * Камераны фигураның өлшеміне және экранның пішініне қарай орналастыру.
+   * Телефонда (тік экран) да, компьютерде де фигура толық көрінеді және
+   * мәліметтер тақтасының астында қалмайды.
+   */
+  fitView({ keepDirection = false, animate = true } = {}) {
+    if (this.renderer.xr.isPresenting) return;
+    const box = this._contentBox();
+    if (box.isEmpty()) return;
+
+    const center = box.getCenter(new THREE.Vector3());
+
+    // қарау бағыты
+    const dir = keepDirection
+      ? this.camera.position.clone().sub(this.controls.target)
+      : (this._homeDir || this.homePosition).clone();
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize();
+
+    const H = this._h || 1;
+    const freeFrac = Math.max(0.35, 1 - (this.insets.top + this.insets.bottom) / H);
+    const vHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const tanV = Math.tan(vHalf) * freeFrac;
+    const tanH = Math.tan(vHalf) * this.camera.aspect;
+
+    // Камера базисі: оң жақ, жоғары, қарау бағыты
+    const up0 = new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(up0, dir);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const camUp = new THREE.Vector3().crossVectors(dir, right).normalize();
+
+    // Қораптың 8 бұрышы кадрға сыюы үшін қажет қашықтық
+    let dist = 0;
+    const c = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      c.set(
+        i & 1 ? box.max.x : box.min.x,
+        i & 2 ? box.max.y : box.min.y,
+        i & 4 ? box.max.z : box.min.z,
+      ).sub(center);
+      const x = Math.abs(c.dot(right));
+      const y = Math.abs(c.dot(camUp));
+      const toward = c.dot(dir); // камераға қарай шығып тұрған бөлігі
+      dist = Math.max(dist, x / tanH + toward, y / tanV + toward);
+    }
+    // жазық фигураларда әріптер қабықтан тыс тұрады — оларға орын қалдырамыз
+    dist *= this.flat ? 1.25 : 1.1;
+    dist = THREE.MathUtils.clamp(dist, this.controls.minDistance, this.controls.maxDistance);
+
+    // Бос аймақтың ортасына келтіру: нысананы камераның «жоғары» осі бойымен жылжытамыз
+    const visibleH = 2 * dist * Math.tan(vHalf);
+    const shift = ((this.insets.top - this.insets.bottom) / 2 / H) * visibleH;
+    const target = center.clone().addScaledVector(camUp, shift);
+    const position = target.clone().addScaledVector(dir, dist);
+
+
+    if (animate) {
+      this._fly = {
+        fromPos: this.camera.position.clone(),
+        fromTarget: this.controls.target.clone(),
+        toPos: position,
+        toTarget: target,
+        t0: performance.now(),
+      };
+    } else {
+      this._fly = null;
+      this.camera.position.copy(position);
+      this.controls.target.copy(target);
+      this.controls.update();
+    }
+  }
+
+  _stepFly(now) {
+    const f = this._fly;
+    if (!f) return;
+    const k = Math.min(1, (now - f.t0) / 350);
+    const e = 1 - Math.pow(1 - k, 3);
+    this.camera.position.lerpVectors(f.fromPos, f.toPos, e);
+    this.controls.target.lerpVectors(f.fromTarget, f.toTarget, e);
+    if (k >= 1) this._fly = null;
   }
 
   _tick(time, frame) {
+    this._stepFly(performance.now());
     this.controls.update();
     for (const fn of this._onFrame) fn(time, frame);
     if (this.current && this.current.tick) this.current.tick(time);
@@ -105,6 +218,7 @@ export class Viewer {
 
     // Жазық фигураны қырынан қарап қалмас үшін айналуды шектейміз
     const flat = topic.category === "Жазықтық";
+    this.flat = flat;
     const HALF = Math.PI / 2;
     if (flat) {
       this.controls.minPolarAngle = HALF - 0.55;
@@ -118,7 +232,11 @@ export class Viewer {
       this.controls.maxAzimuthAngle = Infinity;
     }
 
-    this.resetView();
+    this._homeDir = this.homePosition.clone();
+    this._fly = null;
+    this.camera.position.copy(this.homePosition);
+    this.controls.target.set(0, 0, 0);
+    this.controls.update();
     return this.current;
   }
 
@@ -129,9 +247,7 @@ export class Viewer {
   }
 
   resetView() {
-    this.camera.position.copy(this.homePosition);
-    this.controls.target.set(0, 0, 0);
-    this.controls.update();
+    this.fitView({ keepDirection: false, animate: true });
   }
 
   setBackgroundTransparent(on) {
@@ -156,7 +272,7 @@ export function disposeChildren(obj) {
     if (child.material) {
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       for (const m of mats) {
-        if (m.map) m.map.dispose();
+        if (m.map && !(m.isSpriteMaterial)) m.map.dispose();
         m.dispose();
       }
     }
@@ -213,10 +329,31 @@ export function dot(p, color = PALETTE.line, r = 0.09) {
 }
 
 const labelCache = new Map();
+const DEFAULT_LABEL = "#e7eef5";
+
+/** Ашық тақырып па? (жазу түсі мен жиегін соған қарай таңдаймыз) */
+function isLightTheme() {
+  const forced = document.documentElement.dataset.theme;
+  if (forced) return forced === "light";
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+}
+
+/** Ашық фонда ашық түсті жазу көрінбейді — түсті қараңғылатамыз */
+function themedColor(color) {
+  if (!isLightTheme()) return color;
+  if (color.toLowerCase() === DEFAULT_LABEL) return "#15212e";
+  const c = new THREE.Color(color);
+  const hsl = {};
+  c.getHSL(hsl);
+  c.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), Math.min(hsl.l, 0.38));
+  return "#" + c.getHexString();
+}
 
 /** Әріп/мәтін белгісі (спрайт) */
-export function label(text, position, color = "#e7eef5", size = 0.5) {
-  const key = text + color;
+export function label(text, position, color = DEFAULT_LABEL, size = 0.5) {
+  const light = isLightTheme();
+  const ink = themedColor(color);
+  const key = text + ink + (light ? "L" : "D");
   let entry = labelCache.get(key);
   if (!entry) {
     const FONT = "bold 84px system-ui, sans-serif";
@@ -224,13 +361,18 @@ export function label(text, position, color = "#e7eef5", size = 0.5) {
     const ctx = canvas.getContext("2d");
     ctx.font = FONT;
     // ұзын жазуға бой жетсін деп кенептің енін мәтінге қарай есептейміз
-    const width = Math.max(128, Math.ceil(ctx.measureText(text).width) + 24);
+    const width = Math.max(128, Math.ceil(ctx.measureText(text).width) + 40);
     canvas.width = width;
     canvas.height = 128;
     ctx.font = FONT; // өлшемді өзгерткен соң контекст қайта орнатылады
-    ctx.fillStyle = color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    // Жиек (ореол): жазу торкөздің және фигураның үстінде де оқылады
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = light ? "rgba(255,255,255,0.92)" : "rgba(11,18,27,0.85)";
+    ctx.strokeText(text, width / 2, 68);
+    ctx.fillStyle = ink;
     ctx.fillText(text, width / 2, 68);
     const texture = new THREE.CanvasTexture(canvas);
     texture.anisotropy = 4;

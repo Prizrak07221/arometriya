@@ -160,12 +160,13 @@ function openTopic(id) {
         : "Бұл браузерде WebXR жоқ — камера тек фон ретінде қолданылады";
     });
     el.arBtn.addEventListener("click", () => ar.toggle());
-    el.resetView.addEventListener("click", () => viewer.resetView());
+    el.resetView.addEventListener("click", () => refit({ keepDirection: false }));
   }
   setArStatus("");
 
   const instance = viewer.setContent(topic, { setReadout });
   instance.update(params);
+  refit({ animate: false, keepDirection: false });
 
   renderControls(topic, instance);
   renderTheory(topic);
@@ -173,6 +174,23 @@ function openTopic(id) {
 
 function setReadout(text) {
   el.readout.textContent = text;
+}
+
+/** Мәліметтер тақтасы мен түймелердің астында қалмайтындай етіп кадрды баптау */
+function measureInsets() {
+  if (!viewer) return;
+  const stageBox = el.stage.getBoundingClientRect();
+  const r = el.readout.getBoundingClientRect();
+  const btns = el.stage.querySelector(".stagebtns").getBoundingClientRect();
+  const top = el.readout.textContent ? r.bottom - stageBox.top + 6 : 0;
+  const bottom = stageBox.bottom - btns.top + 6;
+  viewer.setInsets(top, bottom);
+}
+
+function refit(opts) {
+  if (!viewer || (ar && ar.active)) return;
+  measureInsets();
+  viewer.fitView(opts);
 }
 
 function setArStatus(text, kind = "info") {
@@ -221,6 +239,8 @@ function renderControls(topic, instance) {
         paint();
         instance.update(params);
       });
+      // жүгірткіні жібергенде фигура кадрға қайта сыйдырылады
+      input.addEventListener("change", () => refit({ keepDirection: true }));
 
       wrap.append(lab, input);
     } else if (c.type === "toggle") {
@@ -232,6 +252,7 @@ function renderControls(topic, instance) {
       input.addEventListener("change", () => {
         params[c.id] = input.checked;
         instance.update(params);
+        refit({ keepDirection: true });
       });
       lab.append(input, document.createTextNode(c.label));
       wrap.append(lab);
@@ -249,6 +270,7 @@ function renderControls(topic, instance) {
       select.addEventListener("change", () => {
         params[c.id] = select.value;
         instance.update(params);
+        refit({ keepDirection: true });
       });
       wrap.append(lab, select);
     }
@@ -361,7 +383,7 @@ const scanner = new Scanner(
 renderChips();
 show("topics");
 
-el.buildInfo.textContent = "Нұсқасы 1.0.0 · " + new Date().getFullYear();
+el.buildInfo.textContent = "Нұсқасы 1.1.0 · " + new Date().getFullYear();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
