@@ -5,10 +5,13 @@ import { ARMode } from "./ar.js";
 import { Quiz } from "./quiz.js";
 import * as progress from "./progress.js";
 import { Scanner } from "./scan.js";
+import { HandTracker } from "./hands.js";
+import { Playground } from "./playground.js";
 
 const $ = (sel) => document.querySelector(sel);
 
 const views = {
+  home: $("#view-home"),
   topics: $("#view-topics"),
   topic: $("#view-topic"),
   quiz: $("#view-quiz"),
@@ -44,6 +47,18 @@ const el = {
   progressList: $("#progressList"),
   resetProgress: $("#resetProgress"),
   buildInfo: $("#buildInfo"),
+  goTopics: $("#goTopics"),
+  hero: $("#hero"),
+  handFeed: $("#handFeed"),
+  handCanvas: $("#handCanvas"),
+  heroIntro: $("#heroIntro"),
+  heroHud: $("#heroHud"),
+  heroStatus: $("#heroStatus"),
+  heroCount: $("#heroCount"),
+  heroStop: $("#heroStop"),
+  heroSkip: $("#heroSkip"),
+  handStart: $("#handStart"),
+  holdBar: $("#holdBar"),
 };
 
 let viewer = null;
@@ -60,9 +75,18 @@ function show(name, opts = {}) {
 
   const isTopic = name === "topic" || name === "quiz";
   el.back.hidden = !isTopic;
+  el.goTopics.hidden = name !== "home";
 
   for (const btn of document.querySelectorAll(".tabbar button")) {
     btn.classList.toggle("active", btn.dataset.view === name);
+  }
+
+  if (name === "home") {
+    el.title.textContent = "ARометрия";
+    el.subtitle.textContent = "Қолыңмен жаса";
+    enterHome();
+  } else {
+    leaveHome();
   }
 
   if (name === "topics") {
@@ -85,6 +109,109 @@ function show(name, opts = {}) {
   }
 
   window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
+}
+
+/* ---------------------------------------------------------- */
+/*  Басты бет: ым-ишара песочницасы                            */
+/* ---------------------------------------------------------- */
+let playground = null;
+let tracker = null;
+
+function setHeroStatus(text, kind = "info") {
+  el.heroStatus.textContent = text || "";
+  el.heroStatus.className = "herostatus " + kind;
+  el.heroStatus.hidden = !text;
+}
+
+function paintHud(s) {
+  const p = Math.max(s.create || 0, s.del || 0);
+  el.holdBar.hidden = p <= 0.02;
+  el.holdBar.firstElementChild.style.width = Math.round(p * 100) + "%";
+
+  const parts = [];
+  if (s.bodies) parts.push(s.bodies + " фигура");
+  if (s.label) parts.push(s.label);
+  else if (!s.hands) parts.push("Қолыңды камераға көрсет");
+  el.heroCount.textContent = parts.join(" · ");
+}
+
+function ensurePlayground() {
+  if (!playground) playground = new Playground(el.handCanvas, { onHud: paintHud });
+  return playground;
+}
+
+function enterHome() {
+  ensurePlayground().start();
+}
+
+function leaveHome() {
+  if (playground) playground.stop();
+  if (tracker) tracker.stop();
+  if (playground) playground.attachTracker(null);
+  el.hero.classList.remove("live");
+  el.heroHud.hidden = true;
+  el.heroIntro.hidden = false;
+  el.holdBar.hidden = true;
+  setHeroStatus("");
+}
+
+function openSandbox() {
+  el.heroIntro.hidden = true;
+  el.heroHud.hidden = false;
+  syncHeroButton();
+}
+
+/** Песочницадағы түйме камера қосулы ма, соған қарай екі түрлі жұмыс істейді */
+function syncHeroButton() {
+  const live = !!(tracker && tracker.active);
+  el.heroStop.textContent = live ? "Камераны өшіру" : "Камераны қосу";
+}
+
+async function startCamera(btn) {
+  ensurePlayground().start();
+  if (!tracker) tracker = new HandTracker(el.handFeed, { onStatus: setHeroStatus });
+  if (btn) btn.disabled = true;
+  try {
+    await tracker.start();
+    playground.attachTracker(tracker);
+    el.hero.classList.add("live");
+    openSandbox();
+    if (!playground.bodies.length) playground.seed(2);
+  } catch {
+    // қате мәтіні setHeroStatus арқылы көрсетілді
+  }
+  if (btn) btn.disabled = false;
+  syncHeroButton();
+}
+
+function stopCamera() {
+  if (tracker) tracker.stop();
+  if (playground) playground.attachTracker(null);
+  el.hero.classList.remove("live");
+  el.holdBar.hidden = true;
+  setHeroStatus("");
+  syncHeroButton();
+}
+
+el.handStart.addEventListener("click", () => startCamera(el.handStart));
+
+el.heroSkip.addEventListener("click", () => {
+  ensurePlayground().start();
+  openSandbox();
+  if (!playground.bodies.length) playground.seed(3);
+  setHeroStatus("Камерасыз режим: фигураларды тінтуірмен немесе саусақпен сүйре");
+  setTimeout(() => setHeroStatus(""), 4500);
+});
+
+el.heroStop.addEventListener("click", () => {
+  if (tracker && tracker.active) stopCamera();
+  else startCamera(el.heroStop);
+});
+
+el.goTopics.addEventListener("click", () => show("topics"));
+
+for (const b of document.querySelectorAll(".homecard")) {
+  b.addEventListener("click", () => show(b.dataset.go));
 }
 
 /* ---------------------------------------------------------- */
@@ -381,9 +508,9 @@ const scanner = new Scanner(
 /*  Бастау                                                     */
 /* ---------------------------------------------------------- */
 renderChips();
-show("topics");
+show("home");
 
-el.buildInfo.textContent = "Нұсқасы 1.1.0 · " + new Date().getFullYear();
+el.buildInfo.textContent = "Нұсқасы 1.2.0 · " + new Date().getFullYear();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

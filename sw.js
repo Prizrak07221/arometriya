@@ -1,5 +1,5 @@
 // Офлайн жұмыс: қосымшаның барлық файлын алдын ала кэштеу
-const CACHE = "arometriya-v4";
+const CACHE = "arometriya-v5";
 
 const ASSETS = [
   "./",
@@ -14,6 +14,8 @@ const ASSETS = [
   "./js/progress.js",
   "./js/scan.js",
   "./js/recognize.js",
+  "./js/hands.js",
+  "./js/playground.js",
   "./js/geometry/plane.js",
   "./js/geometry/solids.js",
   "./vendor/three.module.js",

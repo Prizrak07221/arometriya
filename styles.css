@@ -11,6 +11,17 @@
   --bad: #e07a5f;
   --radius: 14px;
   --gutter: 16px;
+
+  /* басты беттегі «шыны» қабаттар */
+  --glass: rgba(231, 238, 245, .10);
+  --glass-strong: rgba(231, 238, 245, .17);
+  --glass-line: rgba(231, 238, 245, .20);
+  --glass-blur: 26px;
+  --hero-radius: 24px;
+  --depth: 0 14px 44px rgba(0, 0, 0, .5);
+  --fog: #060b12;
+  /* шапка мен төменгі панельдің биіктігі */
+  --chrome: 143px;
 }
 
 * { box-sizing: border-box; }
@@ -18,6 +29,8 @@
 html, body {
   margin: 0;
   padding: 0;
+  /* басты бет экранды толық алады; clip — sticky шапканы бұзбайды */
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -48,6 +61,25 @@ h1, h2, h3 { line-height: 1.25; }
 }
 
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+/* шапкадағы «тақырыптарға өту» түймесі — басты беттен негізгі бөлімге */
+.cta {
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 600;
+  margin-left: auto;
+  flex: none;
+  cursor: pointer;
+  padding: 8px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  transition: background .18s ease;
+}
+
+.cta:hover { background: var(--accent); color: #07131d; }
+.cta::after { content: " →"; }
 
 .logo {
   display: grid;
@@ -345,6 +377,11 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* класс селекторы [hidden] браузер стилінен басым, сондықтан нақты жазамыз */
 .scanhint[hidden] { display: none; }
+.hud[hidden],
+.herocard[hidden],
+.herostatus[hidden],
+.holdbar[hidden],
+.cta[hidden] { display: none; }
 
 .filebtn { cursor: pointer; display: inline-flex; align-items: center; }
 
@@ -377,7 +414,7 @@ button:disabled { opacity: .5; cursor: default; }
   left: 0; right: 0; bottom: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: rgba(15, 24, 35, .95);
   backdrop-filter: blur(8px);
   border-top: 1px solid var(--line);
@@ -396,8 +433,223 @@ button:disabled { opacity: .5; cursor: default; }
 
 .tabbar button.active { color: var(--accent); font-weight: 600; }
 
+/* ---------- басты бет: камера, тұман, шыны ---------- */
+.home {
+  /* #app-тің 920 px шегінен шығып, экранды толық алады */
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-right: calc(50% - 50vw);
+}
+
+.hero {
+  position: relative;
+  height: calc(100dvh - var(--chrome));
+  min-height: 340px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 50% 0%, #10202f 0%, var(--fog) 72%);
+  isolation: isolate;
+}
+
+.hero video,
+.hero canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hero video {
+  object-fit: cover;
+  transform: scaleX(-1); /* айна: қол қай жаққа қозғалса, сол жаққа */
+  opacity: 0;
+  transition: opacity .7s ease;
+}
+
+.hero.live video { opacity: .55; }
+
+/* қараңғы тұман: шеттерін күңгірттеп, ортасын ашық қалдырады */
+.hero .veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(85% 70% at 50% 45%, rgba(6, 11, 18, 0) 0%, rgba(6, 11, 18, .55) 58%, rgba(6, 11, 18, .93) 100%),
+    linear-gradient(to bottom, rgba(6, 11, 18, .75) 0%, rgba(6, 11, 18, .15) 28%, rgba(6, 11, 18, .25) 72%, rgba(6, 11, 18, .88) 100%);
+}
+
+.hero canvas { z-index: 1; }
+.hero .veil { z-index: 2; }
+.hero > .herocard,
+.hero > .hud,
+.hero > .herostatus,
+.hero > .holdbar { z-index: 3; }
+
+/* ---- шыны панель ---- */
+.herocard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(430px, calc(100% - 32px));
+  padding: 22px;
+  text-align: center;
+  border-radius: var(--hero-radius);
+  border: 1px solid var(--glass-line);
+  background: var(--glass);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  box-shadow: var(--depth);
+}
+
+.herocard h2 { margin: 0 0 8px; font-size: 1.32rem; }
+.herocard p { margin: 0 0 14px; color: #c6d6e6; font-size: .92rem; }
+.herocard .tiny { font-size: .76rem; color: var(--muted); margin: 12px 0 0; }
+
+button.glass {
+  font: inherit;
+  cursor: pointer;
+  color: var(--text);
+  border-radius: 14px;
+  padding: 10px 18px;
+  border: 1px solid var(--glass-line);
+  background: var(--glass-strong);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  transition: transform .18s ease, background .18s ease;
+}
+
+button.glass:hover { background: rgba(231, 238, 245, .24); transform: scale(1.02); }
+button.glass:active { transform: scale(.98); }
+button.glass.big { font-size: 1.02rem; font-weight: 600; padding: 13px 26px; }
+
+button.linkbtn {
+  font: inherit;
+  font-size: .82rem;
+  margin-top: 10px;
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---- ым-ишара тізімі ---- */
+.hud {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 20px;
+  border: 1px solid var(--glass-line);
+  background: var(--glass);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  box-shadow: var(--depth);
+}
+
+.gestures { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.gestures li { display: flex; align-items: center; gap: 10px; font-size: .82rem; color: #cbdaea; }
+
+.gestures svg {
+  flex: none;
+  width: 22px; height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hudfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hudfoot .dot { font-size: .8rem; color: var(--muted); }
+
+.herostatus {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: .84rem;
+  text-align: center;
+  border: 1px solid var(--glass-line);
+  background: rgba(6, 11, 18, .72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.herostatus.bad { border-color: var(--bad); color: #ffd9cd; }
+
+/* ым-ишараны ұстап тұру индикаторы */
+.holdbar {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  transform: translate(-50%, 90px);
+  width: 128px; height: 5px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(231, 238, 245, .18);
+}
+
+.holdbar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width .08s linear;
+}
+
+/* ---- басты беттің астындағы карточкалар ---- */
+.homecards {
+  display: grid;
+  gap: 10px;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 14px var(--gutter) 4px;
+}
+
+.homecard {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color .18s ease, transform .18s ease;
+}
+
+.homecard:hover { border-color: var(--accent); transform: translateY(-1px); }
+.homecard strong { font-size: 1rem; }
+.homecard span { color: var(--muted); font-size: .86rem; }
+
+@media (min-width: 720px) {
+  .homecards { grid-template-columns: repeat(3, 1fr); }
+  .hud { left: auto; right: 18px; bottom: 18px; width: 330px; }
+}
+
 /* ---------- тар экран (телефон) ---------- */
 @media (max-width: 600px) {
+  .tabbar button { font-size: .7rem; padding: 12px 1px; letter-spacing: -.2px; }
+  .herocard { padding: 18px; }
+  .herocard h2 { font-size: 1.16rem; }
+  .hud { padding: 11px 13px; gap: 8px; border-radius: 18px; }
+  .gestures { gap: 6px; }
+  .gestures li { font-size: .78rem; gap: 8px; }
+  .gestures svg { width: 19px; height: 19px; }
   /* тік экранда сахна шаршы болғаны дұрыс: фигура кішірейіп кетпейді */
   .stage:not(.scan) { aspect-ratio: 1 / 1; }
   .readout { font-size: .74rem; padding: 5px 9px; line-height: 1.35; }
