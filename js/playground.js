@@ -481,7 +481,15 @@ export class Playground {
 
   _handState(key) {
     if (!this.hold.has(key)) {
-      this.hold.set(key, { create: 0, del: 0, lastPalm: null, lastRoll: null, track: [] });
+      this.hold.set(key, {
+        create: 0,
+        createFingers: 0,
+        del: 0,
+        lastPalm: null,
+        lastRoll: null,
+        grabAt: 0,
+        track: [],
+      });
     }
     return this.hold.get(key);
   }
@@ -509,8 +517,13 @@ export class Playground {
       if (h.pinch) {
         let body = this.grabs.get(key);
         if (!body) {
-          body = this._nearest(world, 1.1);
-          if (body) { this.grabs.set(key, body); st.track = []; st.lastRoll = h.roll; }
+          body = this._nearest(world, 1.25);
+          if (body) {
+            this.grabs.set(key, body);
+            st.track = [];
+            st.lastRoll = h.roll;
+            st.grabAt = performance.now();
+          }
         }
         if (body && !body.dying) {
           const prev = body.mesh.position.clone();
@@ -531,24 +544,36 @@ export class Playground {
           pinching.push({ key, hand: h, body, world });
         }
         st.create = 0;
+        st.createFingers = 0;
         st.del = 0;
-        hud.label = hud.label || "ҰСТАП ТҰР";
+        // жақын маңда дене болмаса «ұстап тұр» деп алдамаймыз
+        hud.label = hud.label || (body && !body.dying ? "ҰСТАП ТҰР" : "ШЫМШУ — ФИГУРАҒА ЖАҚЫНДА");
       } else {
         const body = this.grabs.get(key);
         if (body) {
+          // Бір-екі кадрға ғана «үзілген» шымшу лақтыру емес: қысқа ұстаудан
+          // кейін дене өз орнында қалады, әйтпесе ол кездейсоқ ұшып кетер еді.
+          const held = performance.now() - (st.grabAt || 0);
           const v = new THREE.Vector3();
           for (const s of st.track) v.add(s);
           if (st.track.length) v.divideScalar(st.track.length);
-          body.vel.copy(v.clampLength(0, 18));
+          if (held > 160) body.vel.copy(v.clampLength(0, 18));
           this.grabs.delete(key);
           st.track = [];
           st.lastRoll = null;
+          st.grabAt = 0;
         }
 
-        if (h.open && h.fingers >= 1) {
+        // Жасау: жұдырық емес, шымшымаған қол — жазылған саусақ саны фигураны
+        // таңдайды. Сан тұрақтап, қол бір орында ұсталса ғана есептейміз.
+        if (!h.fist && h.fingers >= 1) {
           const palmW = this.toWorld(h.palm.x, h.palm.y, h.size);
           const moved = st.lastPalm ? palmW.distanceTo(st.lastPalm) : 0;
-          st.create = moved < 0.35 ? st.create + dt * 1000 : 0;
+          if (st.createFingers !== h.fingers) {
+            st.createFingers = h.fingers;
+            st.create = Math.min(st.create, 0);
+          }
+          st.create = moved < 0.4 ? st.create + dt * 1000 : 0;
           st.lastPalm = palmW;
           hud.create = Math.min(st.create / HOLD_CREATE, 1);
           const spec = SHAPES[Math.min(h.fingers, 5)];
@@ -559,6 +584,7 @@ export class Playground {
           }
         } else {
           st.create = Math.min(st.create + dt * 1000, 0);
+          st.createFingers = 0;
           st.lastPalm = null;
         }
 
@@ -601,7 +627,7 @@ export class Playground {
     }
 
     // ---- шапалақ: екі алақан жылдам түйіссе — голограммалар шашырайды ----
-    if (hands.length === 2) {
+    if (hands.length === 2 && !hands[0].pinch && !hands[1].pinch) {
       const p0 = this.toWorld(hands[0].palm.x, hands[0].palm.y, hands[0].size);
       const p1 = this.toWorld(hands[1].palm.x, hands[1].palm.y, hands[1].size);
       const gap = p0.distanceTo(p1);
@@ -609,7 +635,7 @@ export class Playground {
       if (this._clapGap != null) {
         const closing = (this._clapGap - gap) / Math.max(dt, 1 / 120);
         const now = performance.now();
-        if (gap < 1.5 && closing > 7 && now - this._clapAt > 1200 && this.bodies.length) {
+        if (gap < 1.9 && closing > 5.5 && now - this._clapAt > 1200 && this.bodies.length) {
           this._clapAt = now;
           this.shatter();
           hud.label = "ШАПАЛАҚ — ШАШЫРАУ";

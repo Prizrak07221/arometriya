@@ -550,7 +550,7 @@ const scanner = new Scanner(
 renderChips();
 show("home");
 
-el.buildInfo.textContent = "Нұсқасы 1.3.0 · " + new Date().getFullYear();
+el.buildInfo.textContent = "Нұсқасы 1.3.1 · " + new Date().getFullYear();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

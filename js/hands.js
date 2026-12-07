@@ -24,19 +24,68 @@ export const BONES = [
 const TIPS = [8, 12, 16, 20]; // сұқ, ортаңғы, аты жоқ, шынашақ
 const PIPS = [6, 10, 14, 18];
 
+// Ым-ишара шектері. Әр ымның қосылатын және өшетін шегі бөлек —
+// бұл гистерезис: шек дәл маңында тұрған қол «қосылды-өшті» деп
+// дірілдемейді. Бір рет шымшыған саусақ сәл ашылса да ұстап тұрады.
+const PINCH_ON = 0.50;
+const PINCH_OFF = 0.74;
+// Жұдырықта да бас бармақ сұқ саусақтың ұшына жақын тұрады. Шымшу мен
+// жұдырықты ажырататын белгі — сұқ саусақтың білектен қаншалық алыс
+// созылғаны: шымшығанда ол алға шығады, жұдырықта алақанға бүгіледі.
+const PINCH_REACH = 1.15;
+const FINGER_ON = 1.12; // ұшы буыннан осынша есе алыс болса — саусақ жазылған
+const FINGER_OFF = 1.02;
+const THUMB_ON = 1.3;
+const THUMB_OFF = 1.1;
+const FIST_ON = 4; // бүгілген саусақ саны
+const FIST_OFF = 3;
+const HISTORY = 7; // саусақ саны осынша кадрдың көпшілігімен алынады
+
 function dist(a, b) {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   return Math.hypot(dx, dy);
 }
 
+/** Соңғы кадрлардағы ең жиі кездескен саусақ саны */
+function mode(list) {
+  const count = new Map();
+  let best = list[list.length - 1];
+  let bestN = 0;
+  for (const v of list) {
+    const n = (count.get(v) || 0) + 1;
+    count.set(v, n);
+    if (n > bestN || (n === bestN && v === best)) { best = v; bestN = n; }
+  }
+  return best;
+}
+
 /**
  * Бір қолдың нүктелерінен ым-ишараны оқу.
  * Барлық координата [0..1] аралығында, x айна бойынша аударылған
  * (экранда қол қай жаққа қозғалса, фигура да сол жаққа жылжуы үшін).
+ *
+ * @param prev осы қолдың алдыңғы кадрдағы оқылымы — тегістеу мен
+ *   гистерезис соған сүйенеді; бірінші кадрда null.
  */
-function readHand(lm, handedness) {
-  const pt = (i) => ({ x: 1 - lm[i].x, y: lm[i].y, z: lm[i].z });
+export function readHand(lm, handedness, prev) {
+  const raw = lm.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z }));
+
+  // Нүктелерді тегістеу. Қол жылдам қозғалса — тегістеу әлсірейді,
+  // баяу тұрса — күшейеді: сол кезде дірілі көзге көбірек түседі.
+  let points = raw;
+  if (prev && prev.points && prev.points.length === raw.length) {
+    let move = 0;
+    for (let i = 0; i < raw.length; i++) move += dist(raw[i], prev.points[i]);
+    move /= raw.length;
+    const a = Math.min(0.3 + move * 24, 1);
+    points = raw.map((p, i) => ({
+      x: prev.points[i].x + (p.x - prev.points[i].x) * a,
+      y: prev.points[i].y + (p.y - prev.points[i].y) * a,
+      z: prev.points[i].z + (p.z - prev.points[i].z) * a,
+    }));
+  }
+  const pt = (i) => points[i];
 
   const wrist = pt(0);
   const middleMcp = pt(9);
@@ -46,8 +95,10 @@ function readHand(lm, handedness) {
   const thumb = pt(4);
   const index = pt(8);
   const pinchGap = dist(thumb, index) / size;
-  // 0.55-тен кіші — саусақтар түйіскен
-  const pinch = pinchGap < 0.55;
+  const indexReach = dist(index, wrist) / size;
+  const pinch =
+    indexReach > PINCH_REACH &&
+    (prev && prev.pinch ? pinchGap < PINCH_OFF : pinchGap < PINCH_ON);
   const pinchPoint = {
     x: (thumb.x + index.x) / 2,
     y: (thumb.y + index.y) / 2,
@@ -55,13 +106,28 @@ function readHand(lm, handedness) {
   };
 
   // Саусақ жазылған ба: ұшы буынға қарағанда білектен алысырақ жатыр ма
-  let fingers = 0;
+  const wasOut = (prev && prev.out) || [];
+  const out = [];
+  let open4 = 0;
+  let curled = 0;
   for (let i = 0; i < TIPS.length; i++) {
-    if (dist(pt(TIPS[i]), wrist) > dist(pt(PIPS[i]), wrist) * 1.08) fingers++;
+    const k = dist(pt(TIPS[i]), wrist) / Math.max(dist(pt(PIPS[i]), wrist), 1e-4);
+    const o = k > (wasOut[i] ? FINGER_OFF : FINGER_ON);
+    out.push(o);
+    if (o) open4++; else curled++;
   }
   // бас бармақ бүйірге қарай ашылған
-  const thumbOut = dist(thumb, pt(17)) / size > 1.25;
-  if (thumbOut) fingers++;
+  const thumbK = dist(thumb, pt(17)) / size;
+  const thumbOut = thumbK > (prev && prev.thumbOut ? THUMB_OFF : THUMB_ON);
+  const rawFingers = open4 + (thumbOut ? 1 : 0);
+
+  // Санды бірден емес, соңғы кадрлардың көпшілігімен аламыз: бір кадрлық
+  // қателік фигураның түрін ауыстырып жібермейді.
+  const history = ((prev && prev.history) || []).concat(rawFingers).slice(-HISTORY);
+  const fingers = mode(history);
+
+  // Жұдырық: төрт саусақ та бүгілген әрі бас бармақ алақанға жабысқан
+  const fist = curled >= (prev && prev.fist ? FIST_OFF : FIST_ON) && !thumbOut;
 
   const palm = { x: 0, y: 0 };
   for (const i of [0, 5, 9, 13, 17]) {
@@ -77,14 +143,18 @@ function readHand(lm, handedness) {
 
   return {
     hand: handedness,
-    points: lm.map((_, i) => pt(i)),
+    points,
     size,
     pinch,
     pinchGap,
     pinchPoint,
     fingers,
+    rawFingers,
+    history,
+    out,
+    thumbOut,
     open: fingers >= 4 && !pinch,
-    fist: fingers === 0,
+    fist,
     palm,
     roll,
   };
@@ -104,6 +174,8 @@ export class HandTracker {
     this.hands = [];
     this._loop = this._loop.bind(this);
     this._lastAt = -1;
+    this._prev = new Map();
+    this._next = new Map();
   }
 
   get active() {
@@ -183,13 +255,26 @@ export class HandTracker {
       try {
         const res = this.landmarker.detectForVideo(v, performance.now());
         const names = res.handedness || res.handednesses || [];
+        const seen = new Map();
         this.hands = (res.landmarks || []).map((lm, i) => {
           const h = names[i] && names[i][0] ? names[i][0].categoryName : "Right";
           // камера айна болғандықтан MediaPipe-тің «оң/сол» жағы керісінше
-          return readHand(lm, h === "Right" ? "Left" : "Right");
+          const hand = h === "Right" ? "Left" : "Right";
+          const n = seen.get(hand) || 0;
+          seen.set(hand, n + 1);
+          const key = hand + (n || "");
+          // алдыңғы кадрдағы сол қол: тегістеу мен гистерезис содан жалғасады
+          const out = readHand(lm, hand, this._prev.get(key));
+          this._next.set(key, out);
+          return out;
         });
+        const swap = this._prev;
+        swap.clear();
+        this._prev = this._next;
+        this._next = swap;
       } catch {
         this.hands = [];
+        this._prev.clear();
       }
     }
     this._schedule();
@@ -206,6 +291,8 @@ export class HandTracker {
   stop() {
     this.running = false;
     this.hands = [];
+    this._prev.clear();
+    this._next.clear();
     this.stopCamera();
   }
 }
