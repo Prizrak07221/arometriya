@@ -1,5 +1,5 @@
 // Офлайн жұмыс: қосымшаның барлық файлын алдын ала кэштеу
-const CACHE = "arometriya-v5";
+const CACHE = "arometriya-v6";
 
 const ASSETS = [
   "./",

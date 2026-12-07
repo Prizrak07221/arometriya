@@ -52,14 +52,26 @@ const el = {
   handFeed: $("#handFeed"),
   handCanvas: $("#handCanvas"),
   heroIntro: $("#heroIntro"),
-  heroHud: $("#heroHud"),
   heroStatus: $("#heroStatus"),
-  heroCount: $("#heroCount"),
-  heroStop: $("#heroStop"),
   heroSkip: $("#heroSkip"),
   handStart: $("#handStart"),
   holdBar: $("#holdBar"),
+  holoLabels: $("#holoLabels"),
+  telemetry: $("#telemetry"),
+  trackState: $("#trackState"),
+  handCount: $("#handCount"),
+  holoCount: $("#holoCount"),
+  scaleVal: $("#scaleVal"),
+  dock: $("#heroDock"),
+  dockHint: $("#dockHint"),
+  btnShatter: $("#btnShatter"),
+  colorPick: $("#colorPick"),
+  btnCam: $("#btnCam"),
+  btnReset: $("#btnReset"),
+  btnFull: $("#btnFull"),
 };
+
+const HINT = "АЛАҚАН — ЖАСА · ШЫМШУ — ҰСТА · ЖҰДЫРЫҚ — ӨШІР · ШАПАЛАҚ — ШАШЫРАТ";
 
 let viewer = null;
 let ar = null;
@@ -128,15 +140,20 @@ function paintHud(s) {
   el.holdBar.hidden = p <= 0.02;
   el.holdBar.firstElementChild.style.width = Math.round(p * 100) + "%";
 
-  const parts = [];
-  if (s.bodies) parts.push(s.bodies + " фигура");
-  if (s.label) parts.push(s.label);
-  else if (!s.hands) parts.push("Қолыңды камераға көрсет");
-  el.heroCount.textContent = parts.join(" · ");
+  const live = !!(tracker && tracker.active);
+  el.trackState.textContent = live
+    ? (s.hands ? "TRACKING ACTIVE" : "TRACKING IDLE")
+    : "TRACKING OFF";
+  el.handCount.textContent = String(s.hands || 0);
+  el.holoCount.textContent = String(s.bodies || 0);
+  el.scaleVal.textContent = (s.scale != null ? s.scale : 1).toFixed(2) + "x";
+  el.dockHint.textContent = s.label || HINT;
 }
 
 function ensurePlayground() {
-  if (!playground) playground = new Playground(el.handCanvas, { onHud: paintHud });
+  if (!playground) {
+    playground = new Playground(el.handCanvas, { onHud: paintHud, labelLayer: el.holoLabels });
+  }
   return playground;
 }
 
@@ -149,7 +166,8 @@ function leaveHome() {
   if (tracker) tracker.stop();
   if (playground) playground.attachTracker(null);
   el.hero.classList.remove("live");
-  el.heroHud.hidden = true;
+  el.dock.hidden = true;
+  el.telemetry.hidden = true;
   el.heroIntro.hidden = false;
   el.holdBar.hidden = true;
   setHeroStatus("");
@@ -157,14 +175,14 @@ function leaveHome() {
 
 function openSandbox() {
   el.heroIntro.hidden = true;
-  el.heroHud.hidden = false;
+  el.dock.hidden = false;
+  el.telemetry.hidden = false;
   syncHeroButton();
 }
 
-/** Песочницадағы түйме камера қосулы ма, соған қарай екі түрлі жұмыс істейді */
+/** Төменгі панельдегі камера түймесі қосулы күйді көрсетеді */
 function syncHeroButton() {
-  const live = !!(tracker && tracker.active);
-  el.heroStop.textContent = live ? "Камераны өшіру" : "Камераны қосу";
+  el.btnCam.classList.toggle("on", !!(tracker && tracker.active));
 }
 
 async function startCamera(btn) {
@@ -203,9 +221,31 @@ el.heroSkip.addEventListener("click", () => {
   setTimeout(() => setHeroStatus(""), 4500);
 });
 
-el.heroStop.addEventListener("click", () => {
+el.btnCam.addEventListener("click", () => {
   if (tracker && tracker.active) stopCamera();
-  else startCamera(el.heroStop);
+  else startCamera(el.btnCam);
+});
+
+el.btnShatter.addEventListener("click", () => {
+  if (playground) playground.shatter();
+});
+
+el.btnReset.addEventListener("click", () => {
+  if (!playground) return;
+  playground.shatter();
+  setTimeout(() => playground && playground.seed(3), 220);
+});
+
+el.btnFull.addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else el.hero.requestFullscreen?.().catch(() => {});
+});
+
+el.colorPick.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-color]");
+  if (!btn) return;
+  for (const b of el.colorPick.querySelectorAll("button")) b.classList.toggle("on", b === btn);
+  ensurePlayground().setColor(btn.dataset.color);
 });
 
 el.goTopics.addEventListener("click", () => show("topics"));
@@ -510,7 +550,7 @@ const scanner = new Scanner(
 renderChips();
 show("home");
 
-el.buildInfo.textContent = "Нұсқасы 1.2.0 · " + new Date().getFullYear();
+el.buildInfo.textContent = "Нұсқасы 1.3.0 · " + new Date().getFullYear();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
